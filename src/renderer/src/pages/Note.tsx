@@ -3,7 +3,8 @@ import DocumentTabs from '../components/DocumentTabs'
 import FindBar from '../components/FindBar'
 import NoteEditor, { type ChildKind } from '../components/NoteEditor'
 import PdfNoteView from '../components/PdfNoteView'
-import { FlashcardsChildView, MindmapChildView, QuizChildView } from '../components/StudyChild'
+import { FlashcardsChildView, QuizChildView } from '../components/StudyChild'
+import { MindmapChildView } from '../components/BoardCanvas'
 import { addHiddenPage, joinHidden, splitHidden } from '../subpages'
 import { blankFlashcardsBody, blankMindmapBody, blankQuizBody, parseStudyChild } from '../study'
 import {
@@ -295,11 +296,7 @@ function Note({ noteId }: { noteId: string }): React.JSX.Element {
     }
     const base = (parent.title.trim() || 'Untitled').slice(0, 40)
     const title =
-      kind === 'flashcards'
-        ? `${base} set`
-        : kind === 'mindmap'
-          ? `${base} mindmap`
-          : `${base} quiz`
+      kind === 'flashcards' ? `${base} set` : kind === 'mindmap' ? `${base} board` : `${base} quiz`
     const childBody =
       kind === 'mindmap'
         ? blankMindmapBody()
@@ -683,7 +680,7 @@ function Note({ noteId }: { noteId: string }): React.JSX.Element {
                       }}
                     >
                       <MindmapIcon size={14} />
-                      New mindmap
+                      New board
                     </button>
                     <button
                       type="button"
@@ -867,7 +864,7 @@ function Note({ noteId }: { noteId: string }): React.JSX.Element {
               })
             }}
           >
-            {/* Mindmaps carry their title as the root pill on the canvas. */}
+            {/* Boards carry their name in the board titlebar. */}
             {!(studyChild && studyChild.type === 'mindmap') && (
               <input
                 className="note__title"
@@ -904,7 +901,7 @@ function Note({ noteId }: { noteId: string }): React.JSX.Element {
                   {studyChild.type === 'flashcards' ? (
                     <FlashcardsChildView noteId={note.id} />
                   ) : studyChild.type === 'mindmap' ? (
-                    <MindmapChildView noteId={note.id} />
+                    <MindmapChildView key={note.id} noteId={note.id} />
                   ) : (
                     <QuizChildView noteId={note.id} />
                   )}
@@ -979,7 +976,7 @@ function Note({ noteId }: { noteId: string }): React.JSX.Element {
               }}
             >
               <MindmapIcon size={14} />
-              New mindmap
+              New board
             </button>
             <button
               type="button"

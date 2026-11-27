@@ -134,10 +134,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   },
   {
     id: 'mindmap',
-    title: 'New mindmap',
+    title: 'New board',
     badge: 'M',
     hint: 'create',
-    keywords: 'new mindmap branches nodes child link embed',
+    keywords: 'new board mindmap components shapes connectors drawing child link embed',
     insert: '',
     childKind: 'mindmap'
   },

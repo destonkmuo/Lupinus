@@ -576,3 +576,154 @@ export function LogOutIcon(props: IconProps): React.JSX.Element {
     </IconBase>
   )
 }
+
+/* ------------------------------------------------------------------ board */
+
+/** Pointer / select tool. */
+export function CursorIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m4 3 7.5 17.5 2.4-6.9 6.9-2.4z" />
+    </IconBase>
+  )
+}
+
+/** Hand / pan tool. */
+export function HandIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M18 11V6a2 2 0 0 0-4 0v5" />
+      <path d="M14 10V4a2 2 0 0 0-4 0v6" />
+      <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+    </IconBase>
+  )
+}
+
+/** Text tool. */
+export function TextToolIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M4 6V4h16v2" />
+      <path d="M12 4v16" />
+      <path d="M8 20h8" />
+    </IconBase>
+  )
+}
+
+/** Shapes tool: square + circle. */
+export function ShapesIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="3" y="3" width="10" height="10" rx="2" />
+      <circle cx="16.5" cy="16.5" r="4.5" />
+    </IconBase>
+  )
+}
+
+/** Pen / freehand drawing tool. */
+export function PenToolIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m12 19 7-7 3 3-7 7-3-3z" />
+      <path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+      <path d="m2 2 7.6 7.6" />
+      <circle cx="11" cy="11" r="2" />
+    </IconBase>
+  )
+}
+
+/** Eraser tool. */
+export function EraserIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21" />
+      <path d="M22 21H7" />
+      <path d="m5 11 9 9" />
+    </IconBase>
+  )
+}
+
+/** Connector / link tool. */
+export function ConnectorIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="2" y="4" width="6" height="6" rx="1.5" />
+      <rect x="16" y="14" width="6" height="6" rx="1.5" />
+      <path d="M8 7h3a5 5 0 0 1 5 5v2" />
+      <path d="m14 12 2 2 2-2" />
+    </IconBase>
+  )
+}
+
+export function UndoIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M3 7v6h6" />
+      <path d="M21 17a9 9 0 0 0-15-6.7L3 13" />
+    </IconBase>
+  )
+}
+
+export function RedoIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M21 7v6h-6" />
+      <path d="M3 17a9 9 0 0 1 15-6.7L21 13" />
+    </IconBase>
+  )
+}
+
+/** Dotted grid toggle. */
+export function GridIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M3 9h18M3 15h18M9 3v18M15 3v18" />
+    </IconBase>
+  )
+}
+
+/** Magnet / snap toggle. */
+export function MagnetIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15" />
+      <path d="m5 8 4 4" />
+      <path d="m12 15 4 4" />
+    </IconBase>
+  )
+}
+
+/** Fit-to-view corners. */
+export function FitIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+      <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+      <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+      <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+    </IconBase>
+  )
+}
+
+/** Duplicate / copy. */
+export function CopyIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </IconBase>
+  )
+}
+
+/** Layer ordering. */
+export function LayersIcon(props: IconProps): React.JSX.Element {
+  return (
+    <IconBase {...props}>
+      <path d="m12 2 9 5-9 5-9-5 9-5z" />
+      <path d="m3 12 9 5 9-5" />
+      <path d="m3 17 9 5 9-5" />
+    </IconBase>
+  )
+}

@@ -34,7 +34,7 @@ function previewFor(note: { content: string; fileName: string }): string {
     return `Flashcards · ${child.cards.length} ${child.cards.length === 1 ? 'term' : 'terms'}`
   }
   if (child?.type === 'mindmap') {
-    return `Mindmap · ${child.nodes.length} ${child.nodes.length === 1 ? 'node' : 'nodes'}`
+    return `Board · ${child.items.length} ${child.items.length === 1 ? 'component' : 'components'}`
   }
   if (child?.type === 'quiz') return 'Quiz · blank shell'
   return body.replace(/[#*`>_~-]/g, '').slice(0, 90) || 'Empty note'

@@ -1534,7 +1534,7 @@ function Sidebar(): React.JSX.Element {
     if (kind !== 'page') {
       const base = (parent.title.trim() || 'Untitled').slice(0, 40)
       title =
-        kind === 'mindmap' ? `${base} mindmap` : kind === 'quiz' ? `${base} quiz` : `${base} set`
+        kind === 'mindmap' ? `${base} board` : kind === 'quiz' ? `${base} quiz` : `${base} set`
       body =
         kind === 'mindmap'
           ? blankMindmapBody()
@@ -1890,6 +1890,7 @@ function Sidebar(): React.JSX.Element {
         dragIdRef.current = note.id
         setDraggingId(note.id)
         event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData('text/plain', note.id)
         beginSortableDrag(
           event,
           event.currentTarget,
@@ -2437,92 +2438,92 @@ function Sidebar(): React.JSX.Element {
           setSpaceMenu(at)
         }}
       >
+        {sidebarWidgets.today && (
+          <div className="sidebar__widget" style={{ order: widgetOrder('today') }}>
+            <TodaySection />
+          </div>
+        )}
+
+        {sidebarWidgets.favorites && favoriteItems.length > 0 && (
+          <div
+            className="sidebar__favorites"
+            data-sortable-list
+            data-sortable-axis="x"
+            style={{ order: widgetOrder('favorites') }}
+            role="group"
+            aria-label="Favorites"
+          >
+            {favoriteItems.map((item) => {
+              const token = favoriteToken(item)
+              const dragClass = `${favDragging === token ? ' is-dragging' : ''}${
+                favDropHint?.token === token
+                  ? favDropHint.before
+                    ? ' is-drop-before'
+                    : ' is-drop-after'
+                  : ''
+              }`
+              if (item.kind === 'nav') {
+                const Icon = item.icon
+                const isCurrent = activeNav === item.key
+                return (
+                  <button
+                    key={`nav:${item.key}`}
+                    type="button"
+                    data-sortable-item
+                    data-sortable-id={`fav:${token}`}
+                    className={`sidebar__fav${isCurrent ? ' is-active' : ''}${dragClass}`}
+                    title={item.label}
+                    aria-label={`${item.label}${isCurrent ? ', open' : ''}`}
+                    onClick={() => openFavorite(item)}
+                    onContextMenu={(event) => {
+                      event.preventDefault()
+                      setNavMenu({ key: item.key, x: event.clientX, y: event.clientY })
+                    }}
+                    {...favoriteDragProps(token)}
+                  >
+                    <Icon size={17} />
+                  </button>
+                )
+              }
+              const { note } = item
+              const label = note.title.trim() || 'Untitled'
+              const space = spaces.find((s) => s.id === note.spaceId)
+              const emoji = note.emoji?.trim() ?? ''
+              const pdf = pdfFileForNote(note)
+              const isCurrent = activeTab?.noteId === note.id
+              return (
+                <button
+                  key={`note:${note.id}`}
+                  type="button"
+                  data-sortable-item
+                  data-sortable-id={`fav:${token}`}
+                  className={`sidebar__fav${isCurrent ? ' is-active' : ''}${dragClass}`}
+                  title={`${label}${space ? ` · ${space.name}` : ''}`}
+                  aria-label={`${label}${isCurrent ? ', open' : ''}`}
+                  onClick={() => openFavorite(item)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    openMenuAt(note.id, event.clientX, event.clientY)
+                  }}
+                  {...favoriteDragProps(token)}
+                >
+                  {emoji ? (
+                    <span className="sidebar__fav-emoji" aria-hidden="true">
+                      {emoji}
+                    </span>
+                  ) : pdf ? (
+                    <PdfIcon size={17} />
+                  ) : (
+                    <FileTextIcon size={17} />
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         {sidebarView === 'notes' ? (
           <>
-            {sidebarWidgets.today && (
-              <div className="sidebar__widget" style={{ order: widgetOrder('today') }}>
-                <TodaySection />
-              </div>
-            )}
-
-            {sidebarWidgets.favorites && favoriteItems.length > 0 && (
-              <div
-                className="sidebar__favorites"
-                data-sortable-list
-                data-sortable-axis="x"
-                style={{ order: widgetOrder('favorites') }}
-                role="group"
-                aria-label="Favorites"
-              >
-                {favoriteItems.map((item) => {
-                  const token = favoriteToken(item)
-                  const dragClass = `${favDragging === token ? ' is-dragging' : ''}${
-                    favDropHint?.token === token
-                      ? favDropHint.before
-                        ? ' is-drop-before'
-                        : ' is-drop-after'
-                      : ''
-                  }`
-                  if (item.kind === 'nav') {
-                    const Icon = item.icon
-                    const isCurrent = activeNav === item.key
-                    return (
-                      <button
-                        key={`nav:${item.key}`}
-                        type="button"
-                        data-sortable-item
-                        data-sortable-id={`fav:${token}`}
-                        className={`sidebar__fav${isCurrent ? ' is-active' : ''}${dragClass}`}
-                        title={item.label}
-                        aria-label={`${item.label}${isCurrent ? ', open' : ''}`}
-                        onClick={() => openFavorite(item)}
-                        onContextMenu={(event) => {
-                          event.preventDefault()
-                          setNavMenu({ key: item.key, x: event.clientX, y: event.clientY })
-                        }}
-                        {...favoriteDragProps(token)}
-                      >
-                        <Icon size={17} />
-                      </button>
-                    )
-                  }
-                  const { note } = item
-                  const label = note.title.trim() || 'Untitled'
-                  const space = spaces.find((s) => s.id === note.spaceId)
-                  const emoji = note.emoji?.trim() ?? ''
-                  const pdf = pdfFileForNote(note)
-                  const isCurrent = activeTab?.noteId === note.id
-                  return (
-                    <button
-                      key={`note:${note.id}`}
-                      type="button"
-                      data-sortable-item
-                      data-sortable-id={`fav:${token}`}
-                      className={`sidebar__fav${isCurrent ? ' is-active' : ''}${dragClass}`}
-                      title={`${label}${space ? ` · ${space.name}` : ''}`}
-                      aria-label={`${label}${isCurrent ? ', open' : ''}`}
-                      onClick={() => openFavorite(item)}
-                      onContextMenu={(event) => {
-                        event.preventDefault()
-                        openMenuAt(note.id, event.clientX, event.clientY)
-                      }}
-                      {...favoriteDragProps(token)}
-                    >
-                      {emoji ? (
-                        <span className="sidebar__fav-emoji" aria-hidden="true">
-                          {emoji}
-                        </span>
-                      ) : pdf ? (
-                        <PdfIcon size={17} />
-                      ) : (
-                        <FileTextIcon size={17} />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
             {sidebarWidgets.notes && (
               <div className="sidebar__section" style={{ order: widgetOrder('notes') }}>
                 <div className="sidebar__section-head">
@@ -2620,7 +2621,7 @@ function Sidebar(): React.JSX.Element {
             )}
           </>
         ) : (
-          <div className="sidebar-context">
+          <div className="sidebar-context" style={{ order: widgetOrder('notes') }}>
             <SidebarContext view={sidebarView} />
           </div>
         )}
@@ -3029,7 +3030,7 @@ function Sidebar(): React.JSX.Element {
                 onClick={() => createChildFor(target.id, 'mindmap')}
               >
                 <MindmapIcon size={14} />
-                New mindmap
+                New board
               </button>
               <button
                 type="button"
@@ -3090,14 +3091,14 @@ function Sidebar(): React.JSX.Element {
             type="button"
             className="note-menu__item"
             onClick={() => {
-              const id = createNote('Untitled mindmap')
+              const id = createNote('Untitled board')
               updateNote(id, { content: blankMindmapBody() })
               useAppStore.getState().openNote(id)
               setNewNoteMenu(null)
             }}
           >
             <MindmapIcon size={14} />
-            New mindmap
+            New board
           </button>
           <button
             type="button"
@@ -3241,7 +3242,7 @@ function Sidebar(): React.JSX.Element {
                     onClick={() => createChildFor(target.id, 'mindmap')}
                   >
                     <MindmapIcon size={14} />
-                    New mindmap
+                    New board
                   </button>
                   <button
                     type="button"

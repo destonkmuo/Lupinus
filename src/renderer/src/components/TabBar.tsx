@@ -195,6 +195,7 @@ function TabBar(): React.JSX.Element {
           dragIdRef.current = tab.id
           setDraggingId(tab.id)
           event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('text/plain', tab.id)
           beginSortableDrag(event, event.currentTarget)
         }}
         onDragEnd={clearDrag}
@@ -361,6 +362,7 @@ function TabBar(): React.JSX.Element {
                   dragGroupRef.current = group.id
                   setDraggingGroupId(group.id)
                   event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', group.id)
                   beginSortableDrag(event, event.currentTarget.closest('.tabgroup') as HTMLElement)
                 }}
                 onDragEnd={clearDrag}
