@@ -151,6 +151,7 @@ interface LinkGeometry {
 }
 
 const GRID = 20
+const EDGE_HIT_PX = 12
 const MIN_ZOOM = 0.2
 const MAX_ZOOM = 3
 const DEFAULT_TEXT_W = 280
@@ -199,7 +200,7 @@ const TOOLS: {
 ]
 
 const HINTS: Record<Tool, string> = {
-  select: 'Drag to marquee-select · Double-click to edit · Drag a port dot to connect',
+  select: 'Drag to marquee-select · Double-click to edit · Drag from an edge to connect',
   hand: 'Drag to pan the board',
   text: 'Click anywhere to add a text box',
   shape: 'Drag on the canvas to draw a shape',
@@ -294,6 +295,28 @@ function nearestSide(item: BoardItem, x: number, y: number): BoardAnchor {
   const dy = (y - cy) / Math.max(item.h, 1)
   if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left'
   return dy >= 0 ? 'bottom' : 'top'
+}
+
+/** Which edge the pointer is near while inside the component. */
+function edgeHitAtPoint(item: BoardItem, x: number, y: number, margin: number): BoardAnchor | null {
+  if (x < item.x || x > item.x + item.w || y < item.y || y > item.y + item.h) {
+    return null
+  }
+  const distances: [BoardAnchor, number][] = [
+    ['left', Math.abs(x - item.x)],
+    ['right', Math.abs(item.x + item.w - x)],
+    ['top', Math.abs(y - item.y)],
+    ['bottom', Math.abs(item.y + item.h - y)]
+  ]
+  let side: BoardAnchor = 'left'
+  let closest = Number.POSITIVE_INFINITY
+  for (const [candidate, distance] of distances) {
+    if (distance < closest) {
+      closest = distance
+      side = candidate
+    }
+  }
+  return closest <= margin ? side : null
 }
 
 function autoSides(from: BoardItem, to: BoardItem): [BoardAnchor, BoardAnchor] {
@@ -703,6 +726,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [hoverEdge, setHoverEdge] = useState<{ itemId: string; side: BoardAnchor } | null>(null)
   const [dockOpen, setDockOpen] = useState(true)
   const [panning, setPanning] = useState(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
@@ -745,6 +769,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
   const links = useMemo(() => data?.links ?? [], [data])
   const grid = data?.grid !== false
   const snap = data?.snap !== false
+  const canConnect = tool === 'select' || tool === 'connect'
 
   const itemMap = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
   const selectedItems = useMemo(
@@ -1337,12 +1362,21 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
   const onItemPointerDown = (event: ReactPointerEvent<HTMLDivElement>, item: BoardItem): void => {
     if (event.button !== 0) return
     const target = event.target as HTMLElement
-    if (
-      target.closest('.board__port') ||
-      target.closest('input, textarea, button, select, label')
-    ) {
+    if (target.closest('input, textarea, button, select, label')) {
       event.stopPropagation()
       return
+    }
+    if (canConnect && !spaceRef.current && !event.shiftKey) {
+      const point = boardPoint(event.clientX, event.clientY)
+      const hit = edgeHitAtPoint(item, point.x, point.y, EDGE_HIT_PX / view.k)
+      if (hit) {
+        event.stopPropagation()
+        event.preventDefault()
+        registerTouch(event)
+        if (maybeStartPinch()) return
+        beginConnect(item, hit, event)
+        return
+      }
     }
     if (
       spaceRef.current ||
@@ -1392,19 +1426,6 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
       snapshot
     }
     capturePointer(event)
-  }
-
-  const onPortPointerDown = (
-    event: ReactPointerEvent<HTMLSpanElement>,
-    item: BoardItem,
-    side: BoardAnchor
-  ): void => {
-    if (event.button !== 0) return
-    event.stopPropagation()
-    event.preventDefault()
-    registerTouch(event)
-    if (maybeStartPinch()) return
-    beginConnect(item, side, event)
   }
 
   const onResizePointerDown = (
@@ -1494,6 +1515,61 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
     }
     setMarquee({ x: point.x, y: point.y, w: 0, h: 0 })
     capturePointer(event)
+  }
+
+  const updateHoverEdge = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (
+      !canConnect ||
+      spaceRef.current ||
+      itemDragRef.current ||
+      resizeRef.current ||
+      connectRef.current ||
+      drawRef.current ||
+      eraserRef.current ||
+      marqueeRef.current ||
+      shapeRef.current ||
+      panRef.current
+    ) {
+      setHoverEdge((current) => (current ? null : current))
+      return
+    }
+    const target = event.target as HTMLElement
+    if (
+      target.closest(
+        'input, textarea, select, button, .board__dock, .board__titlebar, .board__inspector, .board__toolbar, .board__zoom, .board__menu'
+      )
+    ) {
+      setHoverEdge((current) => (current ? null : current))
+      return
+    }
+    const point = boardPoint(event.clientX, event.clientY)
+    const margin = EDGE_HIT_PX / view.k
+    let topmost: BoardItem | null = null
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index]
+      if (
+        point.x < item.x ||
+        point.x > item.x + item.w ||
+        point.y < item.y ||
+        point.y > item.y + item.h
+      ) {
+        continue
+      }
+      if (selectedIds.has(item.id)) {
+        topmost = item
+        break
+      }
+      if (!topmost) topmost = item
+    }
+    let next: { itemId: string; side: BoardAnchor } | null = null
+    if (topmost) {
+      const hit = edgeHitAtPoint(topmost, point.x, point.y, margin)
+      if (hit) next = { itemId: topmost.id, side: hit }
+    }
+    setHoverEdge((current) => {
+      if (current?.itemId === next?.itemId && current?.side === next?.side) return current
+      return next
+    })
   }
 
   const onCanvasPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -1629,7 +1705,9 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
     if (eraser && eraser.pointerId === event.pointerId) {
       const point = boardPoint(event.clientX, event.clientY)
       eraseAt(point.x, point.y)
+      return
     }
+    updateHoverEdge(event)
   }
 
   const onCanvasPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -1660,6 +1738,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
       connect.hoverId = hover?.id ?? connect.hoverId
       connectRef.current = null
       setConnectDraft(null)
+      setHoverEdge(null)
       finishConnect(connect)
     }
     const draw = drawRef.current
@@ -1715,6 +1794,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
     setDraftShape(null)
     setMarquee(null)
     setConnectDraft(null)
+    setHoverEdge(null)
   }
 
   const onCanvasContextMenu = (event: ReactMouseEvent<HTMLDivElement>): void => {
@@ -2018,6 +2098,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
       }}
       onPointerDown={onCanvasPointerDown}
       onPointerMove={onCanvasPointerMove}
+      onPointerLeave={() => setHoverEdge((current) => (current ? null : current))}
       onPointerUp={onCanvasPointerUp}
       onPointerCancel={clearGestures}
       onContextMenu={onCanvasContextMenu}
@@ -2109,13 +2190,26 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
           const selected = selectedIds.has(item.id)
           const editing = editingId === item.id
           const connectTarget = connectDraft?.hoverId === item.id
+          const hoverSide = canConnect && hoverEdge?.itemId === item.id ? hoverEdge.side : null
+          const edgeSide = editing
+            ? null
+            : connectDraft?.fromId === item.id
+              ? connectDraft.fromSide
+              : hoverSide
           const zIndex = selected ? 1000 : index + 1
           const commonProps = {
             'data-board-item': item.id,
             className: `board__item board__item--${item.type}${selected ? ' is-selected' : ''}${
               connectTarget ? ' is-connect-target' : ''
-            }`,
-            style: { left: item.x, top: item.y, width: item.w, height: item.h, zIndex },
+            }${edgeSide ? ' is-edge-hover' : ''}`,
+            style: {
+              left: item.x,
+              top: item.y,
+              width: item.w,
+              height: item.h,
+              zIndex,
+              cursor: edgeSide ? 'crosshair' : undefined
+            },
             onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) =>
               onItemPointerDown(event, item),
             onDoubleClick: (event: ReactMouseEvent<HTMLDivElement>) =>
@@ -2188,7 +2282,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
                     </div>
                   )}
                 </div>
-                {!editing && <PortDots item={item} onStart={onPortPointerDown} />}
+                <EdgeHighlight side={edgeSide} />
                 {selected && selectedIds.size === 1 && !editing && (
                   <span
                     className="board__resize"
@@ -2241,7 +2335,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
                     {item.text}
                   </div>
                 ) : null}
-                {!editing && <PortDots item={item} onStart={onPortPointerDown} />}
+                <EdgeHighlight side={edgeSide} />
                 {selected && selectedIds.size === 1 && !editing && (
                   <span
                     className="board__resize"
@@ -2268,7 +2362,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
                   strokeLinejoin="round"
                 />
               </svg>
-              <PortDots item={item} onStart={onPortPointerDown} />
+              <EdgeHighlight side={edgeSide} />
               {selected && selectedIds.size === 1 && (
                 <span
                   className="board__resize"
@@ -2932,7 +3026,8 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
           <div className="board__empty-card">
             <p className="board__empty-title">Start a board</p>
             <p className="board__empty-text">
-              Add a text card, drop in a shape, or draw freely. Drag a port dot to connect anything.
+              Add a text card, drop in a shape, or draw freely. Drag from any edge to connect
+              anything.
             </p>
             <div className="board__empty-actions">
               <button
@@ -3141,24 +3236,7 @@ export function MindmapChildView({ noteId }: { noteId: string }): React.JSX.Elem
   )
 }
 
-function PortDots({
-  item,
-  onStart
-}: {
-  item: BoardItem
-  onStart: (event: ReactPointerEvent<HTMLSpanElement>, item: BoardItem, side: BoardAnchor) => void
-}): React.JSX.Element {
-  return (
-    <>
-      {(['top', 'right', 'bottom', 'left'] as BoardAnchor[]).map((side) => (
-        <span
-          key={side}
-          className={`board__port board__port--${side}`}
-          title="Drag to connect"
-          aria-hidden="true"
-          onPointerDown={(event) => onStart(event, item, side)}
-        />
-      ))}
-    </>
-  )
+function EdgeHighlight({ side }: { side: BoardAnchor | null }): React.JSX.Element | null {
+  if (!side) return null
+  return <span className={`board__edge board__edge--${side}`} aria-hidden="true" />
 }

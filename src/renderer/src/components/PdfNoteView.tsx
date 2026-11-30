@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { ChevronLeftIcon, ChevronRightIcon, PdfIcon } from './icons'
+import { PdfIcon } from './icons'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
 
@@ -11,23 +11,121 @@ interface PdfNoteViewProps {
   title: string
 }
 
-/** One-page-at-a-time PDF reader with page navigation, zoom, and fit-width. */
+interface PdfPageProps {
+  doc: PDFDocumentProxy
+  pageNumber: number
+  scale: number
+}
+
+/** A single page in the continuous stack. Pages render lazily as they near
+ *  the viewport so long documents stay cheap to scroll. */
+function PdfPage({ doc, pageNumber, scale }: PdfPageProps): React.JSX.Element {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const renderTaskRef = useRef<RenderTask | null>(null)
+  const [inView, setInView] = useState(false)
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+  const [renderedScale, setRenderedScale] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    // Prefetch ahead of the visible area by using the note's scroll container
+    // as the root; the browser viewport would clip at the container edge.
+    const root = el.closest('.note__scroll')
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0]
+        if (entry) setInView(entry.isIntersecting)
+      },
+      { root, rootMargin: '700px 0px' }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const page = await doc.getPage(pageNumber)
+        if (cancelled) return
+        const viewport = page.getViewport({ scale })
+        setSize({ width: viewport.width, height: viewport.height })
+        if (!inView) {
+          // Release off-screen bitmaps so long documents do not accumulate
+          // one full-resolution canvas per page.
+          const offscreen = canvasRef.current
+          if (offscreen && offscreen.width > 0) {
+            offscreen.width = 0
+            offscreen.height = 0
+            setRenderedScale(null)
+          }
+          return
+        }
+        const canvas = canvasRef.current
+        if (!canvas) return
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
+        canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('Could not create a canvas context.')
+        renderTaskRef.current?.cancel()
+        const task = page.render({
+          canvasContext: context,
+          viewport,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
+        })
+        renderTaskRef.current = task
+        await task.promise
+        if (cancelled) return
+        setRenderedScale(scale)
+        setError(null)
+      } catch (err) {
+        if (cancelled) return
+        const name = (err as { name?: string } | null)?.name
+        if (name === 'RenderingCancelledException') return
+        setError(err instanceof Error ? err.message : 'Could not render this page.')
+      }
+    })()
+    return () => {
+      cancelled = true
+      renderTaskRef.current?.cancel()
+    }
+  }, [doc, pageNumber, scale, inView])
+
+  const ready = renderedScale === scale && !error
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`pdf-view__page${ready ? ' is-ready' : ''}${error ? ' is-error' : ''}`}
+      style={size ? { width: `${size.width}px`, height: `${size.height}px` } : undefined}
+      data-page={pageNumber}
+      aria-label={`Page ${pageNumber}`}
+    >
+      <canvas ref={canvasRef} className="pdf-view__canvas" aria-hidden="true" />
+      {!ready && !error && <span className="pdf-view__page-skeleton" aria-hidden="true" />}
+      {error && <span className="pdf-view__page-error">{error}</span>}
+    </div>
+  )
+}
+
+/** Continuous PDF reader: every page is stacked down the note page, sharing
+ *  the note's padding and type so the document reads as one long sheet. */
 export default function PdfNoteView({ file, title }: PdfNoteViewProps): React.JSX.Element {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
-  const [pageNumber, setPageNumber] = useState(1)
   const [numPages, setNumPages] = useState(0)
+  const [baseWidth, setBaseWidth] = useState<number | null>(null)
   const [fit, setFit] = useState(true)
-  const [zoom, setZoom] = useState(1.25)
-  const [effectiveScale, setEffectiveScale] = useState(1)
+  const [zoom, setZoom] = useState(1)
+  const [availableWidth, setAvailableWidth] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [resizeTick, setResizeTick] = useState(0)
 
   const docRef = useRef<PDFDocumentProxy | null>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const renderTaskRef = useRef<RenderTask | null>(null)
-  const scaleRef = useRef(1)
+  const stageRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -41,8 +139,11 @@ export default function PdfNoteView({ file, title }: PdfNoteViewProps): React.JS
           return
         }
         docRef.current = next
+        const first = await next.getPage(1)
+        if (cancelled) return
         setDoc(next)
         setNumPages(next.numPages)
+        setBaseWidth(first.getViewport({ scale: 1 }).width)
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not open the PDF.')
       } finally {
@@ -58,121 +159,47 @@ export default function PdfNoteView({ file, title }: PdfNoteViewProps): React.JS
   }, [file])
 
   useEffect(() => {
-    const el = wrapRef.current
+    const el = stageRef.current
     if (!el) return
     let frame = 0
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => setResizeTick((tick) => tick + 1))
+      frame = requestAnimationFrame(() => {
+        const width = el.clientWidth
+        setAvailableWidth((current) => (Math.abs(current - width) >= 1 ? width : current))
+      })
     })
     observer.observe(el)
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
     }
-  }, [])
+  }, [doc])
 
-  useEffect(() => {
-    if (!doc) return
-    const canvas = canvasRef.current
-    const wrap = wrapRef.current
-    if (!canvas || !wrap) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const page = await doc.getPage(pageNumber)
-        if (cancelled) return
-        const base = page.getViewport({ scale: 1 })
-        const available = Math.max(240, wrap.clientWidth)
-        const fitScale = Math.max(0.2, Math.min(3, (available - 4) / base.width))
-        const scale = fit ? fitScale : zoom
-        const viewport = page.getViewport({ scale })
-        const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
-        canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
-        canvas.style.width = `${viewport.width}px`
-        canvas.style.height = `${viewport.height}px`
-        const context = canvas.getContext('2d')
-        if (!context) throw new Error('Could not create a canvas context.')
-        renderTaskRef.current?.cancel()
-        const task = page.render({
-          canvasContext: context,
-          viewport,
-          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
-        })
-        renderTaskRef.current = task
-        await task.promise
-        if (cancelled) return
-        scaleRef.current = scale
-        setEffectiveScale(scale)
-      } catch (err) {
-        if (cancelled) return
-        const name = (err as { name?: string } | null)?.name
-        if (name === 'RenderingCancelledException') return
-        setError(err instanceof Error ? err.message : 'Could not render this page.')
-      }
-    })()
-    return () => {
-      cancelled = true
-      renderTaskRef.current?.cancel()
-    }
-  }, [doc, pageNumber, fit, zoom, resizeTick])
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault()
-        setPageNumber((page) => Math.max(1, page - 1))
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault()
-        setPageNumber((page) => Math.min(numPages || 1, page + 1))
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [numPages])
+  const fitScale =
+    baseWidth && availableWidth > 0
+      ? Math.max(0.2, Math.min(3, (Math.max(240, availableWidth) - 2) / baseWidth))
+      : 1
+  const scale = fit ? fitScale : zoom
 
   const zoomBy = (factor: number): void => {
     setFit(false)
-    setZoom(Math.max(0.25, Math.min(4, scaleRef.current * factor)))
+    setZoom(Math.max(0.25, Math.min(4, scale * factor)))
   }
+
+  const pages = numPages > 0 ? Array.from({ length: numPages }, (_, index) => index + 1) : []
 
   return (
     <section className="pdf-view" aria-label={`PDF: ${title.trim() || 'Untitled'}`}>
       <div className="pdf-view__bar">
         <span className="pdf-view__badge">
-          <PdfIcon size={15} />
+          <PdfIcon size={14} />
           PDF
         </span>
-        <div className="pdf-view__nav">
-          <button
-            type="button"
-            className="pdf-view__btn"
-            title="Previous page"
-            aria-label="Previous page"
-            disabled={pageNumber <= 1}
-            onClick={() => setPageNumber((page) => Math.max(1, page - 1))}
-          >
-            <ChevronLeftIcon size={16} />
-          </button>
-          <span className="pdf-view__page">
-            {numPages > 0 ? `${pageNumber} / ${numPages}` : '—'}
-          </span>
-          <button
-            type="button"
-            className="pdf-view__btn"
-            title="Next page"
-            aria-label="Next page"
-            disabled={numPages === 0 || pageNumber >= numPages}
-            onClick={() => setPageNumber((page) => Math.min(numPages || 1, page + 1))}
-          >
-            <ChevronRightIcon size={16} />
-          </button>
-        </div>
-        <span className="pdf-view__spacer" />
+        <span className="pdf-view__count">
+          {numPages > 0 ? `${numPages} ${numPages === 1 ? 'page' : 'pages'}` : '—'}
+        </span>
+        <span className="pdf-view__divider" aria-hidden="true" />
         <button
           type="button"
           className="pdf-view__btn"
@@ -182,7 +209,7 @@ export default function PdfNoteView({ file, title }: PdfNoteViewProps): React.JS
         >
           −
         </button>
-        <span className="pdf-view__zoom">{Math.round(effectiveScale * 100)}%</span>
+        <span className="pdf-view__zoom">{Math.round(scale * 100)}%</span>
         <button
           type="button"
           className="pdf-view__btn"
@@ -202,15 +229,17 @@ export default function PdfNoteView({ file, title }: PdfNoteViewProps): React.JS
           Fit
         </button>
       </div>
-      <div className="pdf-view__canvas-wrap" ref={wrapRef}>
+
+      <div className="pdf-view__stage" ref={stageRef}>
         {loading && <p className="pdf-view__status">Opening PDF…</p>}
         {error && <p className="pdf-view__status is-error">{error}</p>}
-        <canvas
-          ref={canvasRef}
-          className="pdf-view__canvas"
-          hidden={loading || Boolean(error)}
-          aria-label={`PDF page ${pageNumber}`}
-        />
+        {doc && !loading && !error && (
+          <div className="pdf-view__pages">
+            {pages.map((pageNumber) => (
+              <PdfPage key={pageNumber} doc={doc} pageNumber={pageNumber} scale={scale} />
+            ))}
+          </div>
+        )}
       </div>
     </section>
   )

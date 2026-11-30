@@ -474,7 +474,7 @@ export function blankMindmapBody(): string {
             w: 320,
             h: 140,
             title: 'Central idea',
-            body: 'Double-click to edit. Drag a port dot to connect components.',
+            body: 'Double-click to edit. Drag from an edge to connect components.',
             accent: '#4b5370'
           }
         ],
