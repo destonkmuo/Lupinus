@@ -220,7 +220,7 @@ class WakeListener(threading.Thread):
 
 
 # --------------------------------------------------------------------------- #
-# Energy gate (endpointing) — pure numpy, no external model
+# Energy gate (endpointing) — pure numpy, no external model g g g
 # --------------------------------------------------------------------------- #
 
 class EnergyGate:
