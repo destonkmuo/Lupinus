@@ -1,27 +1,163 @@
 import { useEffect, useRef } from 'react'
 import { type CoreState, useAppStore } from '../store/appStore'
 
-/** Density ramp for the ASCII orb: dark -> bright. */
-const GLYPHS = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'] as const
-const MAX_LEVEL = GLYPHS.length - 1
+/**
+ * Animated bluebonnet for the Lupinus core. The flower is a braille
+ * dot-matrix traced from the app icon, so it keeps the icon's silhouette
+ * without its blue tile. A height field derived from that silhouette is lit
+ * from the upper left, so every lobe and leaflet reads as a rounded,
+ * embossed surface. It grows up from the base once on mount, then sways,
+ * shimmers, and sheds pollen in response to the core state.
+ */
 
 const FONT_STACK = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
-/** Character cells are taller than they are wide; 0.6em keeps the orb round. */
+/** Character cells are taller than they are wide. */
 const CELL_WIDTH_RATIO = 0.6
 const CELL_HEIGHT_RATIO = 1.05
-/** Frames are capped so large ASCII grids stay cheap. */
+/** Frames are capped so the dot grid stays cheap. */
 const FRAME_MS = 1000 / 30
+
+/** Silhouette grid traced from `resources/icon.png`. */
+const MASK_W = 96
+const MASK_H = 168
+const MASK_ROW_BYTES = 12
+const MASK_B64 =
+  'AAAAAAADgAAAAAAAAAAAAAADwAAAAAAAAAAAAAADwAAAAAAAAAAAAAATwAAAAAAAAAAAAAA78AAAAAAAAAAAAAA5+AAAAAAAAAAAAAA8eAAAAAAAAAAAAAA8eAAAAAAAAAAAAAA8fAAAAAAAAAAAAAA8fAAAAAAAAAAAAAO//4AAAAAAAAAAAAeH/4AAAAAAAAAAAAeH/8AAAAAAAAAAAAePx8AAAAAAAAAAAA+Px8AAAAAAAAAAAA/Px8gAAAAAAAAAAc/Pn54AAAAAAAAAA//PvD8AAAAAAAAAB//HvD8AAAAAAAAAD//APj+AAAAAAAAAH+e4Pj/AAAAAAAAAH+M4fj/AAAAAAAAAP+B4fj/AAAAAAAAAP+B8fj/AAAAAAAAAP/D8/n/AAAAAAAAAP/D8/n/AAAAAAAAAP/j8///B4AAAAAAAP/j8//+D8AAAAAAAP/z+f/+D+AAAAAAAP//+J//H+AAAAAAAH//8B/+H/AAAAADgH//8x/+H/AAAAAHwH//9x/8P/AAAAAPwH/895/4f/gAAAAP4H/8Z5/w//wAAAAP4D/+B5+B//wAAAAf8B/+B5wD//wAAAAf+Af8D5gf//wAAAAf+AH8D4A///wAAAAf/AAeD4B///gAAAAf/gAOD8D///gAAAAf/wAHD8H///gAAAAP/wAHD8H///AAAAAP/yADj4P///AAAAAH/vwD34P//+AAAAAH/P/h/4f//8AAAAAH/P/w/4f//4AAAAAD///4f4f//DAAAAAD///8f4f/+HgAAAH5///8fw/AAfgAAAP8ef/+PhwAA/gAAAf+Af/+PjgAA/gAAAf/wf//HnB/4/gAAAf/4f//n/D/8/B+AAf/8f//n+H/+/H+AAf/+f//z8P/+///AAP/8f//z4f/+f//AAP/8f//z4//+f//AAP/8f//zx//+f//AAH/gf//zh//+f//AAD/Af//zj//+f/+AAAeP////j//8//+AAAEf////j//8//+AAAA/////j//8//8AAAA/////n//8//8AAAA////nn//+//4AAAA////nn//+f/wAAAA////Hn//+P/gAAAA///+Hn//+A+AAAAA///4Hn//n4AAAAAA///gHj//n8AAAAAA//4AHj///8AAAAAOf/wAHh///+AAAAAOf/wADg///+BAAAAPP/gADAH//+fgAAAPP/gHwfH////gAH4Pn/AP4fz////gAP//j8A/4/4P///gAf//wgB/9/4P/8/gAf//4AB///8P/8/gA////8D///8P/4/AA////8D///8H/4/AA////8D///8D/5/AA/////H///8B/z/AAf////n///+B/n/AAf///33///+A+P/AAf//DAH///+AA//AAP/+AAH////AB//AAH/+fAP////AB/+AAD/8/gP////AD/+AAB/8/wP////A//+OAA/4/4P////P////8Afx/8P////f////+AAB/+P/4//OP////AAB/+H/4//AD////AAD/+H////AD////AAD/+H///+Bh////AAD//D///+D4H///AAD//j///8H4H//+AAH//h///8P8H//+AAH//w///4f/j//8AAH//wB//Af/z//4AAH//wB/8Af/z//wAAH//wB/8A//5//gD/H//wB/8B//4//gP////wB/8B//4f+Af////wA/4D//4BwAf////wA/4D//4AAA/////wAf4H//8AAA/////4AfwH//8AAAf////+APgH//8eAAf/////gHgH////AAf///+P4AYH////gAf///8B+A4D////wAf//8AAfh4D////wAP//4MMH34D////wAP//wf/D/4B////4AD//w//g/4B////4AB//g//wf4H////4AAf/g//4P4P////4AAf/A//8P4eOH//wAAP8A//+H48AD//wAAAAA//+H54AD//gAAAAA//+H/wDh//AAAAAA//+H/h3w//AAAAAB///H/D/wf+AAAAAB///n/D/4P8AAAAAB///n+H/4BgAAAAAA///j8H/8AAAAAAAA///z8H/8AAAAAAB/z//j4H/8AAAAAAH/z//j4H/+AAAAAAP/7//j4H/+AAAAAAf////D4P/+f8AAAAf///+H4P/+/+AAAAf////H4P/+/+AAAAf////n4P/8/+AAAAf/////4P/9/+AAAAf///x/4P///+AAAAP//AA/4H///+AAAAP//AAf4H///8AAAAP//AAf4f///8AAAAP//AAP4////4AAAAH/+AAP58T//4AAAAD/+AAP/wB//4AAAAB/8AAH/gA//wAAAAA/4AAH+AAH/gAAAAAPAAAH8AAD8AAAAAAAAAAH8AAAAAAAAAAAAAAH4AAAAAAAAAAAAAAH4AAAAAAAAAAAAAAHwAAAAAAAAAAAAAAHwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPwAAAAAAAAAAAAAAPgAAAAAAAAAAAAAAPgAAAAAAAAAAAAAAPgAAAAAAAAAAAAAAPgAAAAAAAAAAAAAAHgAAAAAAAAAAAAAADgAAAAAAA'
+
+/** Number of color buckets used to batch the braille dots. */
+const BINS = 20
+const BRAILLE_BASE = 0x2800
+/** Unicode braille bit for each of the 2 columns x 4 rows inside a cell. */
+const DOT_BITS: readonly (readonly number[])[] = [
+  [0, 1, 2, 6],
+  [3, 4, 5, 7]
+]
+const BRAILLE: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  String.fromCharCode(BRAILLE_BASE + i)
+)
+
+const STARTUP_MS = 2400
+const MOTE_COUNT = 22
 
 type RGB = [number, number, number]
 
-const COOL_DIM: RGB = [0.30, 0.38, 0.50]
-const COOL_HOT: RGB = [0.16, 0.58, 1.0]
-const WARM: RGB = [1.0, 0.55, 0.18]
-const GREEN: RGB = [0.20, 0.95, 0.45]
-const WHITE: RGB = [0.85, 0.89, 0.94]
-const ICE: RGB = [0.80, 0.96, 1.0]
-const WARM_HOT: RGB = [1.0, 0.90, 0.75]
-const GREEN_HOT: RGB = [0.75, 1.0, 0.85]
+const ICE: RGB = [0.86, 0.95, 1.0]
+const WHITE: RGB = [1.0, 1.0, 1.0]
+const WARM: RGB = [1.0, 0.87, 0.58]
+const BLUE_DEEP: RGB = [0.03, 0.29, 0.66]
+const BLUE_LIGHT: RGB = [0.22, 0.62, 1.0]
+/** Shadow tint for the embossed body; highlights stay white. */
+const SHADE_DEEP: RGB = [0.28, 0.48, 0.76]
+const SHADE_LIGHT_DEEP: RGB = [0.0, 0.06, 0.22]
+const SHADE_LIGHT_BRIGHT: RGB = [0.16, 0.56, 1.0]
+
+const maskBytes = Uint8Array.from(atob(MASK_B64), (char) => char.charCodeAt(0))
+
+/** Sample the packed silhouette at normalized coordinates. */
+function maskAt(u: number, v: number): number {
+  if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0
+  const x = (u * MASK_W) | 0
+  const y = (v * MASK_H) | 0
+  const byte = maskBytes[y * MASK_ROW_BYTES + (x >> 3)]
+  return (byte >> (7 - (x & 7))) & 1
+}
+
+/**
+ * Height field traced from the silhouette: distance to the nearest edge,
+ * capped and eased into a dome. Each lobe and leaflet gets its own rounded
+ * bevel, which the renderer lights from the upper left.
+ */
+const HEIGHT_CAP = 12
+const HEIGHT_CURVE = 1.7
+const HEIGHT_SLOPE = 2.2
+const heightMap = new Float32Array(MASK_W * MASK_H)
+const normalMapX = new Float32Array(MASK_W * MASK_H)
+const normalMapY = new Float32Array(MASK_W * MASK_H)
+
+function buildHeightField(): void {
+  for (let y = 0; y < MASK_H; y++) {
+    for (let x = 0; x < MASK_W; x++) {
+      heightMap[y * MASK_W + x] = maskAt((x + 0.5) / MASK_W, (y + 0.5) / MASK_H) ? 1e6 : 0
+    }
+  }
+
+  const relax = (x: number, y: number, dx: number, dy: number, weight: number): void => {
+    const nx = x + dx
+    const ny = y + dy
+    if (nx < 0 || nx >= MASK_W || ny < 0 || ny >= MASK_H) return
+    const candidate = heightMap[ny * MASK_W + nx] + weight
+    if (candidate < heightMap[y * MASK_W + x]) heightMap[y * MASK_W + x] = candidate
+  }
+
+  // Chamfer sweeps: forward, then backward, so every interior cell knows
+  // its distance to the outside of the silhouette.
+  for (let y = 0; y < MASK_H; y++) {
+    for (let x = 0; x < MASK_W; x++) {
+      if (heightMap[y * MASK_W + x] === 0) continue
+      relax(x, y, -1, 0, 1)
+      relax(x, y, 0, -1, 1)
+      relax(x, y, -1, -1, 1.414)
+      relax(x, y, 1, -1, 1.414)
+    }
+    for (let x = MASK_W - 1; x >= 0; x--) {
+      if (heightMap[y * MASK_W + x] === 0) continue
+      relax(x, y, 1, 0, 1)
+      relax(x, y, 0, 1, 1)
+      relax(x, y, 1, 1, 1.414)
+      relax(x, y, -1, 1, 1.414)
+    }
+  }
+  for (let y = MASK_H - 1; y >= 0; y--) {
+    for (let x = MASK_W - 1; x >= 0; x--) {
+      if (heightMap[y * MASK_W + x] === 0) continue
+      relax(x, y, 1, 0, 1)
+      relax(x, y, 0, 1, 1)
+      relax(x, y, 1, 1, 1.414)
+      relax(x, y, -1, 1, 1.414)
+      relax(x, y, -1, 0, 1)
+      relax(x, y, 0, -1, 1)
+      relax(x, y, -1, -1, 1.414)
+      relax(x, y, 1, -1, 1.414)
+    }
+  }
+
+  for (let i = 0; i < heightMap.length; i++) {
+    const h = Math.min(heightMap[i], HEIGHT_CAP) / HEIGHT_CAP
+    heightMap[i] = 1 - Math.pow(1 - h, HEIGHT_CURVE)
+  }
+
+  for (let y = 0; y < MASK_H; y++) {
+    for (let x = 0; x < MASK_W; x++) {
+      const i = y * MASK_W + x
+      if (!maskAt((x + 0.5) / MASK_W, (y + 0.5) / MASK_H)) continue
+      const left = x > 0 ? heightMap[i - 1] : 0
+      const right = x < MASK_W - 1 ? heightMap[i + 1] : 0
+      const up = y > 0 ? heightMap[i - MASK_W] : 0
+      const down = y < MASK_H - 1 ? heightMap[i + MASK_W] : 0
+      normalMapX[i] = -(right - left) * 0.5 * HEIGHT_SLOPE
+      normalMapY[i] = -(down - up) * 0.5 * HEIGHT_SLOPE
+    }
+  }
+}
+
+buildHeightField()
+
+/** Surface normal and height at normalized mask coordinates. */
+function normalAt(u: number, v: number, out: [number, number]): void {
+  if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+    out[0] = 0
+    out[1] = 0
+    return
+  }
+  const i = ((v * MASK_H) | 0) * MASK_W + ((u * MASK_W) | 0)
+  out[0] = normalMapX[i]
+  out[1] = normalMapY[i]
+}
+
+function heightAt(u: number, v: number): number {
+  if (u < 0 || u >= 1 || v < 0 || v >= 1) return 0
+  return heightMap[((v * MASK_H) | 0) * MASK_W + ((u * MASK_W) | 0)]
+}
 
 function mix(a: RGB, b: RGB, t: number): RGB {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
@@ -36,111 +172,106 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t)
 }
 
+function easeOut(t: number): number {
+  return 1 - Math.pow(1 - clamp01(t), 3)
+}
+
 function rgba(color: RGB, alpha: number): string {
   return `rgba(${Math.round(color[0] * 255)}, ${Math.round(color[1] * 255)}, ${Math.round(
     color[2] * 255
   )}, ${alpha.toFixed(3)})`
 }
 
+/** Stable per-index noise, used to scatter the pollen. */
+function hash(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
+
 /** Smoothed animation parameters driven by the core state. */
 interface CoreParams {
-  /** Radians per second of globe rotation. */
-  spin: number
-  /** Speed and strength of the organic surface churn. */
-  churn: number
-  /** Strength of the expanding radial ripple. */
-  ripple: number
-  /** Overall glyph alpha. */
+  /** Horizontal sway, in fractions of the short edge. */
+  sway: number
+  swaySpeed: number
+  /** Strength of the travelling shimmer inside the petals. */
+  shimmer: number
   brightness: number
-  /** Ink cutoff — higher means fewer, bolder glyphs. */
-  density: number
-  /** Globe radius as a fraction of the short edge. */
-  radius: number
-  colorMix: number
+  /** Density of the drifting pollen. */
+  motes: number
+  /** Shifts pollen toward warm gold. */
   warm: number
-  green: number
-  /** Brightness of the orbital tick ring. */
-  ring: number
+  /** Leaf flutter multiplier. */
+  flutter: number
+  /** Breathing rate of the whole plant. */
+  breathe: number
 }
 
 const PARAM_KEYS = [
-  'spin',
-  'churn',
-  'ripple',
+  'sway',
+  'swaySpeed',
+  'shimmer',
   'brightness',
-  'density',
-  'radius',
-  'colorMix',
+  'motes',
   'warm',
-  'green',
-  'ring'
+  'flutter',
+  'breathe'
 ] as const
 
 const STATE_TARGETS: Record<CoreState, CoreParams> = {
-  // Dormant: a faint, slow, mostly empty globe.
+  // Dormant: dim, still, very few pollen motes.
   sleep: {
-    spin: 0.06,
-    churn: 0.25,
-    ripple: 0.15,
-    brightness: 0.34,
-    density: 0.24,
-    radius: 0.76,
-    colorMix: 0.0,
-    warm: 0.0,
-    green: 0.0,
-    ring: 0.12
+    sway: 0.006,
+    swaySpeed: 0.35,
+    shimmer: 0.1,
+    brightness: 0.55,
+    motes: 0.1,
+    warm: 0,
+    flutter: 0.4,
+    breathe: 0.3
   },
-  // Listening: attentive blue, gentle ripple, readable wireframe.
+  // Listening: a slow sway and a soft shimmer.
   idle: {
-    spin: 0.3,
-    churn: 0.65,
-    ripple: 0.6,
-    brightness: 0.66,
-    density: 0.52,
-    radius: 0.9,
-    colorMix: 0.65,
-    warm: 0.0,
-    green: 0.0,
-    ring: 0.42
+    sway: 0.014,
+    swaySpeed: 0.7,
+    shimmer: 0.45,
+    brightness: 0.92,
+    motes: 0.35,
+    warm: 0,
+    flutter: 1,
+    breathe: 1
   },
-  // On an objective: fast amber churn, dense and restless.
+  // On an objective: livelier sway, warm pollen, a brighter shimmer.
   working: {
-    spin: 1.1,
-    churn: 1.6,
-    ripple: 0.3,
-    brightness: 0.86,
-    density: 0.74,
-    radius: 0.95,
-    colorMix: 0.8,
-    warm: 1.0,
-    green: 0.0,
-    ring: 0.7
+    sway: 0.022,
+    swaySpeed: 1.3,
+    shimmer: 0.9,
+    brightness: 1,
+    motes: 0.8,
+    warm: 0.5,
+    flutter: 1.5,
+    breathe: 1.4
   },
-  // Talking back: bright cyan, strong throb, full glyph field.
+  // Talking back: brighter and a little more animated.
   speaking: {
-    spin: 0.55,
-    churn: 1.05,
-    ripple: 1.0,
-    brightness: 1.0,
-    density: 0.84,
-    radius: 0.98,
-    colorMix: 1.0,
-    warm: 0.15,
-    green: 0.0,
-    ring: 0.85
+    sway: 0.018,
+    swaySpeed: 1,
+    shimmer: 1,
+    brightness: 1,
+    motes: 0.6,
+    warm: 0.12,
+    flutter: 1.2,
+    breathe: 1.2
   },
-  // Just summoned: quick green flash before settling back to idle.
+  // Just summoned: a burst of movement and pollen.
   summoned: {
-    spin: 1.5,
-    churn: 1.25,
-    ripple: 1.0,
-    brightness: 0.96,
-    density: 0.78,
-    radius: 0.96,
-    colorMix: 0.7,
-    warm: 0.0,
-    green: 1.0,
-    ring: 0.9
+    sway: 0.03,
+    swaySpeed: 1.8,
+    shimmer: 1,
+    brightness: 1.05,
+    motes: 1,
+    warm: 0,
+    flutter: 1.8,
+    breathe: 1.6
   }
 }
 
@@ -166,19 +297,36 @@ function JarvisCore(): React.JSX.Element {
 
     let cssWidth = 0
     let cssHeight = 0
+    let shortEdge = 0
     let fontSize = 12
     let cellWidth = 7
     let cellHeight = 12
+    let rows = 0
+    let cols = 0
+    let bins: number[][] = []
+
+    // The theme hook writes `data-theme` on <html>; follow it so the
+    // flower flips between ice-white (dark) and brand blue (light).
+    let lightTheme = document.documentElement.dataset.theme === 'light'
+    const themeObserver = new MutationObserver(() => {
+      lightTheme = document.documentElement.dataset.theme === 'light'
+    })
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme']
+    })
 
     const resize = (): void => {
       const dpr = window.devicePixelRatio || 1
       cssWidth = canvas.clientWidth || 1
       cssHeight = canvas.clientHeight || 1
-      const short = Math.min(cssWidth, cssHeight)
-      // ~50 rows on the short edge keeps the glyph grid readable at every size.
-      fontSize = Math.max(7, short / 50)
+      shortEdge = Math.min(cssWidth, cssHeight)
+      // Big glyphs on tiny surfaces keep the braille dots distinct.
+      fontSize = Math.max(10, Math.min(24, shortEdge / 44))
       cellWidth = fontSize * CELL_WIDTH_RATIO
       cellHeight = fontSize * CELL_HEIGHT_RATIO
+      rows = Math.ceil(cssHeight / cellHeight)
+      cols = Math.ceil(cssWidth / cellWidth)
 
       const pixelWidth = Math.max(1, Math.round(cssWidth * dpr))
       const pixelHeight = Math.max(1, Math.round(cssHeight * dpr))
@@ -187,6 +335,8 @@ function JarvisCore(): React.JSX.Element {
         canvas.height = pixelHeight
       }
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      bins = Array.from({ length: BINS }, () => [] as number[])
     }
 
     resize()
@@ -196,13 +346,6 @@ function JarvisCore(): React.JSX.Element {
     const cur: CoreParams = { ...STATE_TARGETS.idle }
     let lastTime = performance.now()
     const startTime = lastTime
-
-    // One bucket of cell coordinates per glyph level. Grouping the draws by
-    // level means a handful of fillStyle changes per frame instead of one per
-    // glyph.
-    const buckets: number[][] = GLYPHS.map(() => [])
-    const styles: string[] = GLYPHS.map(() => '')
-    const glow = { color: '' }
 
     const frame = (): void => {
       if (disposed) return
@@ -216,150 +359,188 @@ function JarvisCore(): React.JSX.Element {
       const dt = Math.min(elapsed / 1000, 1 / 20)
       lastTime = now
       const time = (now - startTime) / 1000
+      const sinceStart = now - startTime
+      const growth = easeOut(clamp01(sinceStart / STARTUP_MS))
 
       // Ease every parameter toward the active state's targets so
       // transitions cross-fade instead of popping.
       const target = STATE_TARGETS[stateRef.current]
-      const k = 1 - Math.exp(-dt * 2.8)
+      const ease = 1 - Math.exp(-dt * 2.8)
       for (const key of PARAM_KEYS) {
-        cur[key] += (target[key] - cur[key]) * k
+        cur[key] += (target[key] - cur[key]) * ease
       }
 
-      // State palette: cool blue by default, warm amber while working,
-      // green while summoned.
-      const cool = mix(COOL_DIM, COOL_HOT, cur.colorMix)
-      const base = mix(mix(cool, WARM, cur.warm * 0.85), GREEN, cur.green)
-      const hot = mix(mix(mix(WHITE, ICE, cur.colorMix), WARM_HOT, cur.warm * 0.7), GREEN_HOT, cur.green)
-
-      for (let level = 1; level <= MAX_LEVEL; level++) {
-        const norm = level / MAX_LEVEL
-        const glyphColor = mix(base, hot, Math.pow(norm, 2.2) * 0.8)
-        const alpha = (0.2 + 0.8 * norm) * (0.35 + 0.65 * cur.brightness)
-        styles[level] = rgba(glyphColor, Math.min(1, alpha))
-        buckets[level].length = 0
-      }
-      glow.color = rgba(base, 0.13 * cur.brightness)
-
+      // Planted at the bottom, growing up into the frame.
+      const breathe = 1 + Math.sin(time * 1.1 * cur.breathe) * 0.006 * cur.breathe
+      const plantHeight = shortEdge * 0.84 * breathe * (0.94 + 0.06 * growth)
+      const plantWidth = plantHeight * (MASK_W / MASK_H)
+      const baseY = cssHeight / 2 + shortEdge * 0.43
+      const topY = baseY - plantHeight
       const centerX = cssWidth / 2
-      const centerY = cssHeight / 2
-      const short = Math.min(cssWidth, cssHeight)
-      const radius = short * 0.4 * cur.radius
-      if (radius < 1) {
-        frameId = requestAnimationFrame(frame)
-        return
+      const front = growth * 1.06
+      const frontV = 1 - front
+
+      const bodyDeep = lightTheme ? SHADE_LIGHT_DEEP : SHADE_DEEP
+      const bodyBright = lightTheme ? SHADE_LIGHT_BRIGHT : WHITE
+      // Light themes need a firmer ramp and higher alpha, or the blue
+      // dots wash out against the paper-white surface.
+      const ramp = lightTheme ? 1.0 : 0.5
+      const alphaFloor = lightTheme ? 0.95 : 0.52
+      const shadeFloor = lightTheme ? 0.22 : 0.34
+      const shadeGain = lightTheme ? 0.88 : 0.76
+      const aoFloor = lightTheme ? 0.3 : 0.5
+      const aoGain = lightTheme ? 0.7 : 0.54
+      const aoScale = lightTheme ? 2.2 : 1.9
+      const specular = lightTheme ? 0.3 : 0.45
+
+      const swayAt = (v: number): number => {
+        const anchor = Math.pow(1 - v, 1.5)
+        return (
+          (Math.sin(time * cur.swaySpeed + v * 2.3) * 0.7 +
+            Math.sin(time * cur.swaySpeed * 0.53 + v * 3.9 + 0.7) * 0.3) *
+          cur.sway *
+          shortEdge *
+          anchor
+        )
       }
 
-      const rotY = time * cur.spin
-      const cosY = Math.cos(rotY)
-      const sinY = Math.sin(rotY)
-      const tilt = 0.38 + Math.sin(time * 0.21) * 0.12
-      const cosTilt = Math.cos(tilt)
-      const sinTilt = Math.sin(tilt)
-      const cutoff = 0.2 + (1 - cur.density) * 0.52
-      const span = Math.max(0.0001, 1 - cutoff)
-      const ringRadius = 1.15
-      const ringTolerance = (cellHeight / radius) * 0.55
+      // Reused every cell so the shading pass allocates nothing.
+      const normal: [number, number] = [0, 0]
 
-      const rows = Math.ceil(cssHeight / cellHeight)
-      const cols = Math.ceil(cssWidth / cellWidth)
+      for (let i = 0; i < BINS; i++) bins[i].length = 0
 
       for (let row = 0; row < rows; row++) {
-        const y = (row + 0.5) * cellHeight
-        const ny = (y - centerY) / radius
+        const cellY = row * cellHeight
         for (let col = 0; col < cols; col++) {
-          const x = (col + 0.5) * cellWidth
-          const nx = (x - centerX) / radius
-          const radial2 = nx * nx + ny * ny
+          const cellX = col * cellWidth
+          const xCenter = cellX + cellWidth / 2
+          const v = (cellY + cellHeight / 2 - topY) / plantHeight
+          if (v < 0 || v >= 1) continue
+          const u0 = (xCenter - centerX) / plantWidth + 0.5
+          if (u0 < -0.1 || u0 > 1.1) continue
 
-          let ink = 0
-          if (radial2 <= 1) {
-            const nz = Math.sqrt(1 - radial2)
+          // Leaf tips trail the stem slightly, so the plant unfurls from
+          // the centre out instead of snapping on in flat rows.
+          const leaf = smoothstep(0.28, 0.45, v) * (1 - smoothstep(0.9, 1, v))
+          const outward = Math.min(1, Math.abs(u0 - 0.5) * 2)
+          const delay = 0.09 * leaf * outward
+          if (v - delay < frontV) continue
 
-            // Rotate the screen-space sphere surface so the pattern spins
-            // and wobbles instead of sitting still.
-            const rx = nx * cosY + nz * sinY
-            const rz0 = -nx * sinY + nz * cosY
-            const ry = -ny
-            const ry1 = ry * cosTilt - rz0 * sinTilt
-            const rz = ry * sinTilt + rz0 * cosTilt
+          // Only the foliage flexes; the flower spike and stem stay stiff.
+          const flutter =
+            Math.sin(time * (1.4 + cur.flutter * 0.6) + v * 8 + u0 * 2.5) *
+            0.0026 *
+            cur.flutter *
+            leaf
+          const sway = (swayAt(v) + flutter * shortEdge) / plantWidth
 
-            const lon = Math.atan2(rx, rz)
-            const lat = Math.asin(ry1 < -1 ? -1 : ry1 > 1 ? 1 : ry1)
-
-            // A sparse lat/long wireframe plus organic cloud churn.
-            const meridian = Math.pow(Math.abs(Math.sin(lon * 5 + time * 0.25)), 24)
-            const parallel = Math.pow(Math.abs(Math.sin(lat * 8 - time * 0.12)), 24)
-            const wire = Math.max(meridian, parallel * 0.82)
-            const churn =
-              Math.sin(rx * 5.2 + time * cur.churn * 1.9) *
-              Math.cos(ry1 * 6.4 - time * cur.churn * 1.35) *
-              Math.sin(rz * 4.6 + time * 0.8)
-            const cloud = 0.5 + 0.5 * churn
-            const ripple = 0.5 + 0.5 * Math.sin(radial2 * 14 - time * (2 + cur.ripple * 3.5))
-            const equator = Math.cos(lat) * Math.cos(lat)
-
-            ink = 0.14 + 0.42 * cloud + 0.5 * wire
-            ink += 0.18 * ripple * cur.ripple + 0.1 * equator
-            // Limb shading and a soft fade at the silhouette.
-            ink *= 0.42 + 0.58 * nz
-            ink *= 1 - smoothstep(0.84, 1, Math.sqrt(radial2))
-          }
-
-          if (ink > cutoff) {
-            const norm = (ink - cutoff) / span
-            const level = Math.min(MAX_LEVEL, 1 + Math.round(norm * (MAX_LEVEL - 1)))
-            buckets[level].push(x, y)
-            continue
-          }
-
-          // Rotating tick ring just outside the globe.
-          const radial = Math.sqrt(radial2)
-          if (Math.abs(radial - ringRadius) < ringTolerance) {
-            const angle = Math.atan2(ny, nx)
-            const ticks = Math.pow(
-              0.5 + 0.5 * Math.sin(angle * 18 - time * (0.6 + cur.spin * 1.6)),
-              10
-            )
-            const ringInk = ticks * (0.35 + 0.65 * cur.ring)
-            if (ringInk > cutoff) {
-              const norm = (ringInk - cutoff) / span
-              const level = Math.min(MAX_LEVEL, 1 + Math.round(norm * (MAX_LEVEL - 1)))
-              buckets[level].push(x, y)
+          let mask = 0
+          for (let dotCol = 0; dotCol < 2; dotCol++) {
+            const u =
+              (cellX + (dotCol === 0 ? 0.3 : 0.7) * cellWidth - centerX) / plantWidth + 0.5 - sway
+            for (let dotRow = 0; dotRow < 4; dotRow++) {
+              const vv = (cellY + (dotRow + 0.5) * 0.25 * cellHeight - topY) / plantHeight
+              if (vv - delay < frontV) continue
+              if (maskAt(u, vv)) mask |= 1 << DOT_BITS[dotCol][dotRow]
             }
           }
+          if (!mask) continue
+
+          const shadeWave =
+            0.5 +
+            0.5 *
+              Math.sin(
+                time * (0.7 + cur.shimmer * 1.4) +
+                  u0 * 7 +
+                  v * 13 +
+                  hash(col * 7.1 + row * 3.3) * 1.2
+              )
+          // Embossed shading: light the bevel normals from the upper left,
+          // then darken the creases with ambient occlusion. The key light
+          // drifts a touch so the surface keeps a little life.
+          const maskU = u0 - sway
+          normalAt(maskU, v, normal)
+          const lightX = -0.45 + Math.sin(time * 0.35) * 0.08
+          const lightY = -0.5
+          const lightZ = 0.74
+          const invLength = 1 / Math.sqrt(normal[0] * normal[0] + normal[1] * normal[1] + 1)
+          const diffuse = Math.max(
+            0,
+            (normal[0] * lightX + normal[1] * lightY + lightZ) * invLength
+          )
+          const occlusion = aoFloor + aoGain * Math.min(1, heightAt(maskU, v) * aoScale)
+          let shade = (shadeFloor + shadeGain * diffuse) * occlusion
+          shade += specular * Math.pow(diffuse, 8)
+          shade += 0.12 * cur.shimmer * (shadeWave - 0.5)
+          shade += (hash(col * 13.7 + row * 5.1) - 0.5) * 0.05
+          // Brightness flash as the last buds open.
+          const flash =
+            sinceStart > STARTUP_MS ? Math.exp(-(sinceStart - STARTUP_MS) / 260) * 0.3 : 0
+          shade = clamp01(shade + flash)
+          const bin = Math.max(0, Math.min(BINS - 1, Math.round(shade * (BINS - 1))))
+          bins[bin].push(mask, xCenter, cellY + cellHeight / 2)
         }
       }
 
       context.clearRect(0, 0, cssWidth, cssHeight)
-
-      // Faint aura behind the glyphs so the orb sits in the page.
-      if (cur.brightness > 0.02) {
-        const aura = context.createRadialGradient(
-          centerX,
-          centerY,
-          radius * 0.1,
-          centerX,
-          centerY,
-          radius * 1.35
-        )
-        aura.addColorStop(0, glow.color)
-        aura.addColorStop(0.55, rgba(base, 0.05 * cur.brightness))
-        aura.addColorStop(1, rgba(base, 0))
-        context.fillStyle = aura
-        context.fillRect(0, 0, cssWidth, cssHeight)
-      }
-
       context.font = `${fontSize.toFixed(2)}px ${FONT_STACK}`
       context.textAlign = 'center'
       context.textBaseline = 'middle'
-      for (let level = 1; level <= MAX_LEVEL; level++) {
-        const points = buckets[level]
+
+      for (let bin = 0; bin < BINS; bin++) {
+        const points = bins[bin]
         if (points.length === 0) continue
-        context.fillStyle = styles[level]
-        const glyph = GLYPHS[level]
-        for (let i = 0; i < points.length; i += 2) {
-          context.fillText(glyph, points[i], points[i + 1])
+        const norm = bin / (BINS - 1)
+        const color = mix(bodyDeep, bodyBright, Math.pow(norm, ramp))
+        const alpha = Math.min(1, (alphaFloor + (1 - alphaFloor) * norm) * cur.brightness)
+        context.fillStyle = rgba(color, alpha)
+        for (let i = 0; i < points.length; i += 3) {
+          context.fillText(BRAILLE[points[i]], points[i + 1], points[i + 2])
         }
+      }
+
+      // The brightest dots get an additive lift, like light catching the
+      // petals. Not on light themes, where it would only wash them out.
+      if (!lightTheme) {
+        context.globalCompositeOperation = 'lighter'
+        for (let bin = BINS - 4; bin < BINS; bin++) {
+          const points = bins[bin]
+          if (points.length === 0) continue
+          const norm = bin / (BINS - 1)
+          const color = mix(bodyDeep, bodyBright, Math.pow(norm, ramp))
+          context.fillStyle = rgba(color, 0.2 * cur.brightness)
+          for (let i = 0; i < points.length; i += 3) {
+            context.fillText(BRAILLE[points[i]], points[i + 1], points[i + 2])
+          }
+        }
+        context.globalCompositeOperation = 'source-over'
+      }
+
+      // Growing tip: a spark at the growth front while the plant climbs.
+      if (front < 1.05) {
+        const fade = 1 - smoothstep(0.88, 1.05, front)
+        const tipY = baseY - plantHeight * clamp01(front)
+        const tipX = centerX + swayAt(clamp01(front))
+        context.fillStyle = rgba(lightTheme ? BLUE_DEEP : WHITE, 0.9 * fade)
+        context.fillText('+', tipX, tipY)
+        context.fillStyle = rgba(ICE, 0.6 * fade)
+        context.fillText('.', tipX - cellWidth * 0.8, tipY + cellHeight * 0.35)
+        context.fillText('.', tipX + cellWidth * 0.8, tipY - cellHeight * 0.25)
+      }
+
+      // Pollen motes drifting up through the frame.
+      const moteColor = mix(lightTheme ? BLUE_LIGHT : ICE, WARM, cur.warm)
+      for (let i = 0; i < MOTE_COUNT; i++) {
+        const life = (time * 0.045 * (0.7 + cur.motes * 0.9) + hash(i * 3.3)) % 1
+        const visibility = Math.sin(Math.PI * life) * cur.motes
+        if (visibility < 0.1) continue
+        const my = baseY - life * shortEdge * 0.95
+        const mx =
+          centerX +
+          (hash(i * 7.1) - 0.5) * shortEdge * 0.7 +
+          Math.sin(time * 0.55 + i * 2.1) * shortEdge * 0.03
+        context.fillStyle = rgba(moteColor, 0.75 * visibility)
+        context.fillText(visibility > 0.55 ? '+' : '.', mx, my)
       }
 
       frameId = requestAnimationFrame(frame)
@@ -371,6 +552,7 @@ function JarvisCore(): React.JSX.Element {
       disposed = true
       cancelAnimationFrame(frameId)
       resizeObserver?.disconnect()
+      themeObserver.disconnect()
     }
   }, [])
 
